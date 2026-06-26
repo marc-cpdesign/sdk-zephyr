@@ -398,7 +398,20 @@ int main(void)
 		LOG_ERR("IPC service instance initialization failed: %d\n", err);
 	}
 
-	err = ipc_service_register_endpoint(hci_ipc_instance, &hci_ept, &hci_ept_cfg);
+	/* If there are other users of IPC, for example the log-forwarding backend
+	 * (CONFIG_LOG_BACKEND_IPC_SERVICE), then this ipc0 instance is shared and may be opened
+	 * from the logging thread.
+	 * So on some boots the instance is still mid-open (STATE_BUSY) when we get here and the
+	 * register returns -EBUSY. The open always completes shortly after, so retry
+	 * until the instance is ready rather than leaving HCI unbound
+	 */
+	do {
+		err = ipc_service_register_endpoint(hci_ipc_instance, &hci_ept, &hci_ept_cfg);
+		if (err == -EBUSY) {
+			k_msleep(1);
+		}
+	} while (err == -EBUSY);
+
 	if (err) {
 		LOG_ERR("Registering endpoint failed with %d", err);
 	}
